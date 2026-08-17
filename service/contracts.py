@@ -107,6 +107,7 @@ class Result(BaseModel):
     branches: list[Branch]
     suspicious_segments: list[Suspicious]
     reliability: Reliability
+    explanation: list[str]
     validity: Validity
     meta: Meta
     versions: Versions

@@ -700,15 +700,18 @@ function buildResult({name,dur,cls,forged,ood=false,videoUrl=null,seed=7}){
     // {id:'sync',label:'싱크',model:'DiMoDif',agg:'—',available:false,score:null,timeline:[]},
   ];
   branches.forEach(b=>b.level=b.available?levelOf(b.score):null);
+  const segs=extractSegments(branches);
+  const reliNote=(cls==='video_fake'||cls==='both_fake')
+    ?'영상 조작 유형은 입 주변만 바뀌는 방식이라 다른 유형보다 탐지 성능이 낮습니다.'
+    :'이 유형은 검증셋에서 안정적으로 탐지됐습니다.';
   return{job_id:'J-MOCK',display_name:name,source:videoUrl?'upload':'sample',video_url:videoUrl,
     duration_sec:dur,analyzed_window:{start_sec:0,end_sec:dur},
     verdict:{class:cls,level:cls==='real'?'low':levelOf(Math.max(vS,aS)),fusion:'GMU (영상 + 음성)'},
-    branches,suspicious_segments:extractSegments(branches),
+    branches,suspicious_segments:segs,
     validity:{level:'validated',branches:{video:'validated',audio:'validated',fusion:'validated'},
               unvalidated:[],note:'모든 브랜치가 검증된 가중치로 동작합니다.'},
-    reliability:{dataset:PERF.dataset,note:(cls==='video_fake'||cls==='both_fake')
-      ?'영상 조작 유형은 입 주변만 바뀌는 방식이라 다른 유형보다 탐지 성능이 낮습니다.'
-      :'이 유형은 검증셋에서 안정적으로 탐지됐습니다.'},
+    reliability:{dataset:PERF.dataset,note:reliNote},
+    explanation:mockExplanation(cls,branches,segs,reliNote),
     meta:{preprocessed:true,ood_warning:ood}};
 }
 function extractSegments(branches){
@@ -914,20 +917,22 @@ function renderSegs(r){
     row.append(g);box.append(row);
   });
 }
-/* 설명 문단 — verdict / suspicious_segments / reliability 세 필드만 입력으로 씁니다 (AGENTS.md 3-4).
-   화면(#explainBody)과 보고서(buildReportHTML)가 같은 문단을 씁니다. */
-function explainParagraphs(r){
-  const on=r.branches.filter(b=>b.available&&isWarn(b.level));
-  let p1;
-  if(r.verdict.class==='real')p1='분석한 브랜치 모두에서 조작 신호가 임계값을 넘지 않았습니다.';
-  else{p1=`${on.map(b=>b.label).join('과 ')} 분석에서 조작 신호가 나타났습니다.`;
-    if(r.suspicious_segments.length){const s=r.suspicious_segments[0];
-      p1+=` 특히 ${s.start_sec.toFixed(1)}~${s.end_sec.toFixed(1)}초 구간에서 신호가 가장 강했습니다.`;}}
-  return [p1, r.reliability.note];
-}
+/* 설명 문단은 서버(pipeline.explain())가 만들어 r.explanation으로 내려줍니다.
+   프론트는 판정하지 않는다는 원칙(AGENTS.md 3-2)에 따라 여기서 다시 계산하지 않고 그대로 렌더링만 합니다. */
 function renderExplain(r){
   const box=$('#explainBody');box.innerHTML='';
-  explainParagraphs(r).forEach(t=>box.append(el('p',null,t)));
+  r.explanation.forEach(t=>box.append(el('p',null,t)));
+}
+/* 데모 모드 전용 — 서버가 없을 때 buildResult()가 explanation을 합성할 때 씁니다.
+   pipeline.explain()과 동일한 로직이며, 실제 서버 응답에는 쓰이지 않습니다. */
+function mockExplanation(cls,branches,segs,reliNote){
+  const on=branches.filter(b=>b.available&&isWarn(b.level));
+  let p1;
+  if(cls==='real')p1='분석한 브랜치 모두에서 조작 신호가 임계값을 넘지 않았습니다.';
+  else{p1=`${on.map(b=>b.label).join('과 ')} 분석에서 조작 신호가 나타났습니다.`;
+    if(segs.length){const s=segs[0];
+      p1+=` 특히 ${s.start_sec.toFixed(1)}~${s.end_sec.toFixed(1)}초 구간에서 신호가 가장 강했습니다.`;}}
+  return [p1, reliNote];
 }
 
 /* ── 보고서 (인쇄 · HTML 다운로드 · JSON 다운로드 공용) ── */
@@ -944,7 +949,7 @@ function reportTimelineBars(b,dur){
   return `<div class="rp-tlrow"><div class="l">${esc(b.label)}</div><div class="rp-lane">${bars}</div></div>`;
 }
 function buildReportHTML(r){
-  const [p1,p2]=explainParagraphs(r);
+  const [p1,p2]=r.explanation;
   const unvalidated=(r.validity.unvalidated||[]).map(esc).join(', ');
   return `<div class="rp">
     <div class="rp-head">

@@ -111,6 +111,20 @@ def extract_segments(branches: list[dict]) -> list[dict]:
     ]
 
 
+def explain(cls: str, branches: list[dict], suspicious_segments: list[dict],
+            reliability_note: str) -> list[str]:
+    """설명 문단. verdict/suspicious_segments/reliability 세 필드만 입력으로 씁니다 (AGENTS.md 3-4)."""
+    on = [b for b in branches if b["available"] and b["level"] in ("high", "medium")]
+    if cls == "real":
+        p1 = "분석한 브랜치 모두에서 조작 신호가 임계값을 넘지 않았습니다."
+    else:
+        p1 = f"{'과 '.join(b['label'] for b in on)} 분석에서 조작 신호가 나타났습니다."
+        if suspicious_segments:
+            s = suspicious_segments[0]
+            p1 += f" 특히 {s['start_sec']:.1f}~{s['end_sec']:.1f}초 구간에서 신호가 가장 강했습니다."
+    return [p1, reliability_note]
+
+
 def run(job_id: str, src: Path, display_name: str, is_upload: bool = True) -> None:
     """백그라운드 스레드에서 실행됩니다. 예외는 job에 기록합니다."""
     work = MEDIA_DIR / job_id
@@ -148,6 +162,7 @@ def run(job_id: str, src: Path, display_name: str, is_upload: bool = True) -> No
              "timeline": a["timeline"]},
             # 싱크 브랜치 연동 시 여기에 추가하면 프론트가 자동으로 표시합니다.
         ]
+        segs = extract_segments(branches)
 
         result = contracts.validate({
             "job_id": job_id,
@@ -162,8 +177,9 @@ def run(job_id: str, src: Path, display_name: str, is_upload: bool = True) -> No
                 "fusion": fusion_gmu.name(),
             },
             "branches": branches,
-            "suspicious_segments": extract_segments(branches),
+            "suspicious_segments": segs,
             "reliability": {"dataset": DATASET, "note": CLASS_NOTE[cls]},
+            "explanation": explain(cls, branches, segs, CLASS_NOTE[cls]),
             "validity": validity(),
             "meta": {
                 "preprocessed": True,
