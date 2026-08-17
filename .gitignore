@@ -11,3 +11,20 @@ reports/eda/tmp_*.txt
 **/.ipynb_checkpoints/
 __pycache__/
 *.pyc
+
+# 개인 작업 문서 — 프로젝트에 직접 영향 없음, GitHub에 올리지 않음
+.agents/
+.claude/
+.codex/
+plan/
+docs/worklog/
+
+# 대용량 아카이브 — DVC로 추적 (git 직접 커밋 금지)
+/dist/
+
+# 다른 세션 작업 로그
+/log/
+
+# 서비스 로컬 환경/런타임 산출물
+service/.env
+service/media/

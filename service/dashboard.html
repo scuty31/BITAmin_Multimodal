@@ -1,0 +1,1184 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Multimodal Deepfake Analysis</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans+KR:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+/* ══════════════════════════════════════════════════════════════
+   토큰 — 전부 var() 로 참조합니다.
+   인쇄 시 :root 값만 통째로 밝게 바꾸면 화면 전체가 뒤집힙니다.
+   (@media print 블록 참고 — 규칙을 하나씩 덮어쓸 필요가 없습니다)
+   ══════════════════════════════════════════════════════════════ */
+:root{
+  --bg:#0D1117; --surface:#161B22; --surface2:#21262D; --sunk:#1C2128;
+  --border:#30363D; --border-2:#262C34;
+  --text:#E6EDF3; --muted:#8B949E; --dim:#6E7681;
+
+  /* 신호색 — 분석 화면에서는 이 하나만 씁니다 */
+  --warn:#E3A93C; --warn-dim:#9C7526; --warn-bg:rgba(227,169,60,.10);
+
+  /* 범주색 — 성능·시스템 탭 전용 */
+  --c1:#58A6FF; --c2:#3FB950; --c3:#A371F7; --c4:#DB6D28;
+
+  --r:6px; --r-lg:10px;
+  --mono:'IBM Plex Mono',ui-monospace,Menlo,monospace;
+  --sans:'IBM Plex Sans KR',system-ui,-apple-system,sans-serif;
+  --sw:238px;
+}
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%}
+body{background:var(--bg);color:var(--text);font-family:var(--sans);font-size:14px;line-height:1.6;-webkit-font-smoothing:antialiased}
+button{font:inherit;color:inherit;cursor:pointer;background:none;border:none;text-align:left}
+:focus-visible{outline:2px solid var(--c1);outline-offset:2px}
+::-webkit-scrollbar{width:7px;height:7px}
+::-webkit-scrollbar-track{background:transparent}
+::-webkit-scrollbar-thumb{background:var(--border);border-radius:4px}
+.mono{font-family:var(--mono);font-variant-numeric:tabular-nums}
+
+/* ── 헤더 ── */
+header{
+  position:sticky;top:0;z-index:100;height:54px;
+  background:rgba(13,17,23,.9);backdrop-filter:blur(10px);
+  border-bottom:1px solid var(--border);
+  display:flex;align-items:center;gap:12px;padding:0 20px;
+}
+.logo{display:flex;align-items:center;gap:9px;font-size:14.5px;font-weight:600;letter-spacing:-.02em}
+.logo-mark{width:26px;height:26px;border-radius:6px;background:linear-gradient(135deg,#2D3748,#4A5568);display:grid;place-items:center;color:var(--warn)}
+.hmeta{margin-left:auto;display:flex;align-items:center;gap:7px;flex-wrap:wrap}
+.badge{padding:3px 9px;border-radius:20px;font-size:10.5px;font-weight:500;border:1px solid;font-family:var(--mono);white-space:nowrap}
+.b-dim{color:var(--muted);border-color:var(--border);background:var(--surface)}
+.b-warn{color:var(--warn);border-color:var(--warn-dim);background:var(--warn-bg)}
+.b-ok{color:var(--c2);border-color:#1B4721;background:rgba(63,185,80,.1)}
+
+.btn{padding:7px 15px;border-radius:var(--r);border:1px solid var(--border);background:var(--surface2);font-size:12.5px;font-weight:500;transition:.15s}
+.btn:hover{border-color:var(--dim);background:var(--border-2)}
+.btn.primary{border-color:var(--warn-dim);background:var(--warn-bg);color:var(--warn)}
+.btn.primary:hover{background:rgba(227,169,60,.18)}
+
+/* ── 셸 ── */
+.shell{display:flex;height:calc(100vh - 54px);overflow:hidden}
+.sidebar{
+  width:var(--sw);flex-shrink:0;border-right:1px solid var(--border);
+  padding:14px 10px;overflow-y:auto;display:flex;flex-direction:column;
+  background:var(--bg);
+}
+.nav-label{font-size:10px;font-weight:600;letter-spacing:.09em;color:var(--dim);text-transform:uppercase;padding:10px 8px 5px}
+.nav-item{
+  display:flex;align-items:center;gap:9px;width:100%;
+  padding:7px 9px;border-radius:var(--r);color:var(--muted);
+  font-size:13px;transition:.13s;border:1px solid transparent;margin-bottom:1px;
+}
+.nav-item:hover{color:var(--text);background:var(--surface2)}
+.nav-item.active{color:var(--warn);background:var(--warn-bg);border-color:rgba(227,169,60,.22)}
+.nav-item svg{flex:none;opacity:.85}
+.nav-item .nb{margin-left:auto;font-family:var(--mono);font-size:9.5px;color:var(--dim)}
+
+.hist-item{display:flex;align-items:center;gap:8px;width:100%;padding:6px 9px;border-radius:var(--r);font-size:12.5px;color:var(--muted);transition:.13s}
+.hist-item:hover{background:var(--surface2);color:var(--text)}
+.hist-item.active{background:var(--surface2);color:var(--text)}
+.hdot{width:5px;height:5px;border-radius:50%;background:var(--dim);flex:none}
+.hdot.warn{background:var(--warn)}
+.htxt{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.htime{font-family:var(--mono);font-size:9.5px;color:var(--dim);flex:none}
+.hempty{padding:7px 9px;font-size:11.5px;color:var(--dim);line-height:1.6}
+
+.main{flex:1;overflow-y:auto;padding:22px 24px 60px}
+.inner{max-width:1160px;margin:0 auto}
+@media(max-width:900px){
+  .sidebar{position:fixed;left:0;top:54px;bottom:0;z-index:60;transform:translateX(-100%);transition:transform .2s}
+  .sidebar.open{transform:none;box-shadow:0 0 0 100vmax rgba(0,0,0,.5)}
+  .main{padding:18px 16px 50px}
+}
+
+/* ── 공통 블록 ── */
+.pane{display:none}
+.pane.active{display:block}
+.sec-head{display:flex;align-items:baseline;gap:10px;margin-bottom:15px;flex-wrap:wrap}
+.sec-title{font-size:17px;font-weight:600;letter-spacing:-.02em}
+.sec-sub{font-size:12px;color:var(--muted)}
+
+.card{background:var(--surface);border:1px solid var(--border);border-radius:var(--r-lg)}
+.card-pad{padding:17px}
+.card-title{
+  font-size:11px;font-weight:600;letter-spacing:.05em;color:var(--muted);
+  text-transform:uppercase;display:flex;align-items:center;gap:7px;
+  padding:13px 17px;border-bottom:1px solid var(--border-2);
+}
+.ct-dot{width:6px;height:6px;border-radius:50%;flex:none;background:var(--muted)}
+.card-title .right{margin-left:auto;font-size:10px;font-weight:400;text-transform:none;letter-spacing:0;color:var(--dim);font-family:var(--mono)}
+
+.grid-2{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-bottom:14px}
+.grid-3{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;margin-bottom:14px}
+.g-media{display:grid;grid-template-columns:1.6fr 1fr;gap:14px;align-items:start}
+@media(max-width:980px){.grid-2,.grid-3,.g-media{grid-template-columns:1fr}}
+
+.metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px;margin-bottom:16px}
+.mc{background:var(--surface);border:1px solid var(--border);border-radius:var(--r);padding:13px 15px}
+.mc-l{font-size:10.5px;color:var(--muted);margin-bottom:3px;letter-spacing:.02em}
+.mc-v{font-size:23px;font-weight:600;letter-spacing:-.035em;font-family:var(--mono);font-variant-numeric:tabular-nums}
+.mc-v.warn{color:var(--warn)}
+.mc-s{font-size:10.5px;color:var(--dim);margin-top:2px}
+
+.notice{display:flex;gap:9px;align-items:flex-start;border-radius:var(--r);padding:10px 13px;font-size:12px;line-height:1.65;margin-bottom:15px;border:1px solid}
+.notice.warn{background:var(--warn-bg);border-color:var(--warn-dim);color:var(--warn)}
+.notice.info{background:var(--surface);border-color:var(--border);color:var(--muted)}
+.notice svg{flex:none;margin-top:2px}
+.notice b{font-weight:600}
+
+.tbl{width:100%;border-collapse:collapse;font-size:12.5px}
+.tbl th{text-align:left;padding:9px 16px;font-size:10.5px;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.05em;border-bottom:1px solid var(--border)}
+.tbl td{padding:9px 16px;border-bottom:1px solid var(--border-2)}
+.tbl tr:last-child td{border-bottom:0}
+.tbl tbody tr:hover td{background:var(--surface2)}
+.tbl td.n{font-family:var(--mono);font-variant-numeric:tabular-nums}
+.chip{display:inline-block;padding:2px 7px;border-radius:4px;font-size:10.5px;font-weight:600;font-family:var(--mono)}
+.chip.a{background:rgba(88,166,255,.14);color:var(--c1)}
+.chip.b{background:rgba(63,185,80,.14);color:var(--c2)}
+.chip.c{background:var(--warn-bg);color:var(--warn)}
+.chip.d{background:var(--surface2);color:var(--muted)}
+
+/* ══ 분석 결과 ══ */
+.crumb{display:flex;gap:8px;align-items:center;font-family:var(--mono);font-size:11px;color:var(--dim);margin-bottom:12px}
+.crumb b{color:var(--muted);font-weight:500}
+.crumb .s{color:var(--border)}
+
+.verdict{
+  display:flex;align-items:center;gap:17px;flex-wrap:wrap;
+  background:var(--surface);border:1px solid var(--border);border-left:3px solid var(--dim);
+  border-radius:var(--r-lg);padding:16px 20px;margin-bottom:14px;
+}
+.verdict.warn{border-left-color:var(--warn);border-color:var(--warn-dim);background:var(--warn-bg)}
+.v-mark{width:21px;height:21px;flex:none;color:var(--dim)}
+.verdict.warn .v-mark{color:var(--warn)}
+.v-main{margin-right:auto}
+.v-class{font-size:22px;font-weight:700;letter-spacing:-.03em;line-height:1.2}
+.v-sub{font-size:12px;color:var(--muted);margin-top:3px}
+.v-badge{font-family:var(--mono);font-size:10.5px;font-weight:600;letter-spacing:.1em;text-transform:uppercase;padding:5px 11px;border-radius:20px;border:1px solid var(--border);color:var(--muted)}
+.verdict.warn .v-badge{border-color:var(--warn-dim);color:var(--warn)}
+
+.screen{position:relative;background:#000;aspect-ratio:16/9;border-radius:var(--r-lg) var(--r-lg) 0 0;overflow:hidden}
+.screen video{width:100%;height:100%;display:block;object-fit:contain;background:#000}
+.novid{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px}
+.nv-t{font-family:var(--mono);font-size:10px;letter-spacing:.12em;text-transform:uppercase;color:var(--dim)}
+.nv-s{font-size:11.5px;color:#4A5058}
+.transport{display:flex;align-items:center;gap:12px;padding:10px 15px;border-top:1px solid var(--border-2)}
+.play{width:32px;height:32px;border-radius:var(--r);border:1px solid var(--border);background:var(--surface2);display:grid;place-items:center;flex:none}
+.play:hover{border-color:var(--dim)}
+.tcr{font-family:var(--mono);font-size:12px;font-variant-numeric:tabular-nums;color:var(--muted)}
+.tcr b{color:var(--text);font-weight:600}
+
+.meter{padding:11px 17px}
+.meter+.meter{border-top:1px solid var(--border-2)}
+.m-top{display:flex;align-items:baseline;gap:9px;margin-bottom:7px}
+.m-lab{font-size:13px;font-weight:500}
+.m-val{font-family:var(--mono);font-size:10.5px;color:var(--dim);font-variant-numeric:tabular-nums}
+.m-lvl{margin-left:auto;font-family:var(--mono);font-size:11px;font-weight:600;letter-spacing:.05em;color:var(--muted)}
+.m-lvl.warn{color:var(--warn)}
+.track{position:relative;height:7px;background:var(--sunk);border-radius:4px;overflow:hidden;border:1px solid var(--border-2)}
+.fill{position:absolute;left:0;top:0;bottom:0;background:var(--dim)}
+.fill.warn{background:var(--warn)}
+.cut{position:absolute;top:-2px;bottom:-2px;width:1px;background:var(--muted);opacity:.55}
+.cutlab{position:relative;height:12px;margin-top:3px}
+.cutlab i{position:absolute;transform:translateX(-50%);font-style:normal;font-family:var(--mono);font-size:8.5px;color:var(--dim);white-space:nowrap}
+.m-foot{padding:11px 17px;border-top:1px solid var(--border-2);font-size:11.5px;color:var(--dim);line-height:1.65}
+
+.tl{padding:14px 17px 15px}
+.ruler{position:relative;height:19px;border-bottom:1px solid var(--border);margin-bottom:7px}
+.tick{position:absolute;top:6px;bottom:0;width:1px;background:var(--border)}
+.tick i{position:absolute;top:-6px;left:5px;font-style:normal;font-family:var(--mono);font-size:9px;color:var(--dim)}
+.unan{position:absolute;top:0;bottom:0;background:repeating-linear-gradient(-45deg,var(--surface2) 0 4px,transparent 4px 8px)}
+.tlbody{position:relative}
+.trow{display:grid;grid-template-columns:42px 1fr;gap:11px;align-items:center;padding:3px 0}
+.t-lab{font-family:var(--mono);font-size:9.5px;letter-spacing:.08em;text-transform:uppercase;color:var(--dim)}
+.lane{position:relative;height:28px;background:var(--sunk);border:1px solid var(--border-2);border-radius:4px;overflow:hidden;display:flex;align-items:flex-end}
+.lane .b{flex:1;background:var(--dim)}
+.lane .b.warn{background:var(--warn)}
+.head{position:absolute;top:-26px;bottom:0;width:1px;background:var(--text);z-index:5;pointer-events:none}
+.head::before{content:'';position:absolute;top:-1px;left:-4px;border-left:4.5px solid transparent;border-right:4.5px solid transparent;border-top:6px solid var(--text)}
+.band{position:absolute;top:-26px;bottom:0;z-index:2;background:var(--warn-bg);border-left:1px solid var(--warn-dim);border-right:1px solid var(--warn-dim);pointer-events:none}
+
+.seg{display:flex;align-items:center;gap:13px;padding:12px 16px 12px 13px;border-left:3px solid var(--warn-dim);border-bottom:1px solid var(--border-2);transition:background .15s}
+.seg:last-child{border-bottom:0}
+.seg.on{background:var(--warn-bg)}
+.seg-t{font-family:var(--mono);font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums;white-space:nowrap;flex:none}
+.seg-b{flex:1;min-width:0}
+.seg-src{font-size:11.5px;font-weight:600;color:var(--warn)}
+.seg-d{font-size:12.5px;color:var(--muted);margin-top:2px}
+.seg-none{padding:16px;font-size:12.5px;color:var(--dim)}
+
+.explain p{margin:0 0 10px;line-height:1.8}
+.explain p:last-of-type{margin-bottom:0}
+.disc{display:flex;gap:8px;margin-top:14px;padding:10px 12px;border-radius:var(--r);background:var(--sunk);border:1px solid var(--border-2);font-size:11.5px;color:var(--muted);line-height:1.6}
+.disc svg{flex:none;margin-top:2px;color:var(--dim)}
+
+/* ── 서버 연결 ── */
+.connrow{display:flex;gap:8px}
+.inp{
+  flex:1;min-width:0;background:var(--sunk);border:1px solid var(--border);
+  border-radius:var(--r);padding:8px 12px;color:var(--text);
+  font-family:var(--mono);font-size:12px;
+}
+.inp::placeholder{color:var(--dim)}
+.inp:focus{outline:none;border-color:var(--c1)}
+.connmsg{margin-top:10px;font-size:11.5px;line-height:1.65;color:var(--dim)}
+.connmsg b{color:var(--muted)}
+.connmsg code{font-family:var(--mono);color:var(--c1);background:var(--sunk);padding:1px 5px;border-radius:3px}
+
+/* ── 업로드 ── */
+.drop{border:1.5px dashed var(--border);border-radius:var(--r-lg);padding:40px 26px;text-align:center;background:var(--surface);transition:.18s;margin-bottom:16px;position:relative}
+.drop.over{border-color:var(--warn);border-style:solid;background:var(--warn-bg)}
+.drop.locked > *:not(.dz-lock){opacity:.24;pointer-events:none;filter:grayscale(1)}
+.dz-lock{
+  display:none;position:absolute;inset:0;border-radius:var(--r-lg);
+  background:rgba(13,17,23,.72);backdrop-filter:blur(1.5px);
+  align-items:center;justify-content:center;gap:12px;padding:22px 28px;
+  font-size:12.5px;line-height:1.7;color:var(--muted);text-align:left;
+}
+.drop.locked .dz-lock{display:flex}
+.dz-lock svg{flex:none;color:var(--warn)}
+.dz-lock b{color:var(--warn);font-weight:600}
+.dz-t{font-weight:600;font-size:14.5px;margin-bottom:5px}
+.dz-s{color:var(--muted);font-size:12.5px;margin-bottom:17px}
+.dz-n{margin:17px auto 0;max-width:44ch;font-size:11.5px;color:var(--dim);line-height:1.65}
+.samp{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:10px}
+.sampbtn{background:var(--surface2);border:1px solid var(--border);border-radius:var(--r);padding:13px 14px;transition:.15s}
+.sampbtn:hover{border-color:var(--warn-dim)}
+.sb-n{font-family:var(--mono);font-size:10.5px;color:var(--dim);margin-bottom:5px}
+.sb-l{font-size:13px;font-weight:600;letter-spacing:-.01em}
+.sb-m{font-family:var(--mono);font-size:10.5px;color:var(--dim);margin-top:4px}
+
+/* ── 분석 중 ── */
+.stages{max-width:380px;margin:70px auto}
+.stage{display:flex;align-items:center;gap:12px;padding:9px 0;border-bottom:1px solid var(--border-2);font-size:13px;color:var(--dim)}
+.stage:last-child{border-bottom:0}
+.stage .d{width:6px;height:6px;border-radius:50%;background:var(--border);flex:none}
+.stage.run .d{background:var(--warn);animation:pl 1.1s ease-in-out infinite}
+.stage.done .d{background:var(--muted)}
+.stage.run,.stage.done{color:var(--text)}
+.stage .st{margin-left:auto;font-family:var(--mono);font-size:10px;color:var(--dim)}
+@keyframes pl{0%,100%{opacity:1}50%{opacity:.28}}
+@media(prefers-reduced-motion:reduce){.stage.run .d{animation:none}}
+
+/* ── 파이프라인 ── */
+
+.pbox:hover{border-color:var(--warn-dim)}
+
+/* ── confusion matrix ── */
+
+.nl-note{margin-left:6px;font-size:9px;font-weight:400;letter-spacing:0;text-transform:none;color:var(--warn)}
+.topbar{display:flex;align-items:center;gap:14px;flex-wrap:wrap;margin-bottom:12px}
+.topbar .crumb{margin-bottom:0}
+.dl{margin-left:auto;display:flex;align-items:center;gap:6px}
+.dl-l{font-size:10px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:var(--dim);margin-right:2px}
+.dl .btn{padding:5px 11px;font-size:11.5px}
+.sample-banner{margin-bottom:14px}
+.report-only{display:none}
+
+/* ══════════════════════════════════════════════════════════════
+   인쇄 = 보고서
+   :root 변수만 밝은 값으로 바꾸면 var()를 쓰는 모든 규칙이
+   자동으로 뒤집힙니다. 규칙을 하나씩 덮어쓸 필요가 없습니다.
+   ══════════════════════════════════════════════════════════════ */
+@media print{
+  :root{
+    --bg:#FFF; --surface:#FFF; --surface2:#F4F4F4; --sunk:#F0F0F0;
+    --border:#999; --border-2:#CCC;
+    --text:#000; --muted:#444; --dim:#666;
+    --warn:#000; --warn-dim:#666; --warn-bg:#F2F2F2;
+    --c1:#333; --c2:#333; --c3:#333; --c4:#333;
+  }
+  @page{size:A4;margin:15mm 14mm}
+  body{background:#fff;font-size:10pt;color:#000}
+  header,.sidebar{display:none!important}
+  .shell{display:block;height:auto;overflow:visible}
+  .main{overflow:visible;padding:0}
+  .inner{max-width:none}
+  .pane{display:none!important}
+  #p-result{display:block!important}
+  /* 화면 UI는 전부 빼고 보고서만 인쇄합니다 */
+  #resBody,#resEmpty{display:none!important}
+  #reportView{display:block}
+}
+
+/* ── 보고서 본문 (인쇄 및 HTML 다운로드 공용) ── */
+.rp{color:#000;font-family:var(--sans);font-size:10pt;line-height:1.65}
+.rp-head{display:flex;justify-content:space-between;align-items:flex-end;gap:16px;border-bottom:2.5px solid #000;padding-bottom:3mm;margin-bottom:2mm}
+.rp-head h1{font-size:16pt;font-weight:700;letter-spacing:-.03em;margin:0}
+.rp-head .rh{font-family:var(--mono);font-size:7.8pt;text-align:right;color:#444;line-height:1.6}
+.rp-stamp{display:inline-block;border:1px solid #666;border-radius:2px;padding:1mm 2mm;font-size:7.5pt;font-family:var(--mono);color:#444;margin-bottom:4mm}
+.rp-sec{margin-top:6mm;break-inside:avoid}
+.rp-sec > h2{font-size:9.5pt;font-weight:700;letter-spacing:.02em;margin:0 0 2.5mm;padding-bottom:1.2mm;border-bottom:1px solid #BBB}
+.rp-sec > h3{font-size:8.5pt;font-weight:600;color:#333;margin:3.5mm 0 1.5mm}
+.rp-kv{width:100%;border-collapse:collapse;font-size:9pt}
+.rp-kv td{padding:1.3mm 0;vertical-align:top;border-bottom:1px dotted #DDD}
+.rp-kv td:first-child{width:32mm;color:#555}
+.rp-kv td:last-child{font-family:var(--mono);word-break:break-all}
+.rp-verdict{border:1.5px solid #000;padding:3.5mm 4mm;display:flex;align-items:center;gap:5mm;margin-bottom:3mm}
+.rp-verdict .vc{font-size:14pt;font-weight:700;letter-spacing:-.03em;margin-right:auto}
+.rp-verdict .vb{font-family:var(--mono);font-size:8pt;border:1px solid #666;padding:1mm 2.5mm;white-space:nowrap}
+.rp-t{width:100%;border-collapse:collapse;font-size:8.8pt;margin-top:1.5mm}
+.rp-t th,.rp-t td{border:1px solid #BBB;padding:1.6mm 2.2mm;text-align:left}
+.rp-t th{background:#F0F0F0;font-size:7.8pt;font-weight:600;letter-spacing:.04em}
+.rp-t td.n{font-family:var(--mono)}
+.rp-tl{margin-top:2mm;border:1px solid #BBB;padding:2mm}
+.rp-tlrow{display:grid;grid-template-columns:14mm 1fr;gap:2mm;align-items:center;margin-bottom:1mm}
+.rp-tlrow:last-child{margin-bottom:0}
+.rp-tlrow .l{font-family:var(--mono);font-size:7.5pt;color:#555}
+.rp-lane{height:6mm;background:#F2F2F2;border:1px solid #DDD;display:flex;align-items:flex-end;overflow:hidden}
+.rp-lane i{flex:1;background:#888;display:block}
+.rp-lane i.hi{background:#222}
+.rp-axis{display:flex;justify-content:space-between;font-family:var(--mono);font-size:7pt;color:#666;margin-top:1mm;padding-left:16mm}
+.rp-p{margin:0 0 2.5mm;text-align:justify}
+.rp-note{background:#F4F4F4;border-left:2px solid #999;padding:2mm 3mm;font-size:8.3pt;color:#333;margin-top:2mm}
+.rp-lim{margin:0;padding-left:5mm;font-size:8.6pt;line-height:1.75}
+.rp-lim li{margin-bottom:1.2mm}
+.rp-foot{margin-top:8mm;padding-top:2.5mm;border-top:1px solid #999;font-family:var(--mono);font-size:7.2pt;color:#666;line-height:1.6}
+</style>
+</head>
+<body>
+
+<header>
+  <button class="btn" id="btnMenu" style="display:none;padding:6px 10px">☰</button>
+  <div class="logo">
+    <span class="logo-mark">
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+        <path d="M12 3.5L2.5 20h19L12 3.5z"/><path d="M12 10v4M12 17.5h.01"/></svg>
+    </span>
+    Multimodal Deepfake Analysis
+  </div>
+  <div class="hmeta">
+    <span class="badge b-dim" id="bdData">LAV-DF</span>
+    <span class="badge b-dim" id="bdConn">연결 확인 중</span>
+    <span class="badge b-ok" id="bdStatus">준비</span>
+    <button class="btn primary" id="btnReport" style="margin-left:6px" hidden>보고서 출력</button>
+  </div>
+</header>
+
+<div class="shell">
+  <!-- ══ 사이드바 ══ -->
+  <nav class="sidebar" id="sidebar">
+    <div class="nav-label">분석</div>
+    <button class="nav-item active" data-p="new">
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M12 5v14M5 12h14"/></svg>
+      새 분석
+    </button>
+    <button class="nav-item" data-p="result">
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="3" y="4" width="18" height="14" rx="2"/><path d="M10 9l5 3-5 3z"/></svg>
+      분석 결과
+    </button>
+    <button class="nav-item" data-p="detail">
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M4 6h16M4 12h16M4 18h10"/></svg>
+      분석 상세
+    </button>
+
+    <div class="nav-label">참고 예시</div>
+    <div id="sampleNav"></div>
+
+    <div class="nav-label">분석 기록<span class="nl-note" id="histNote"></span></div>
+    <div id="hist"></div>
+  </nav>
+
+  <!-- ══ 본문 ══ -->
+  <main class="main"><div class="inner">
+
+    <!-- ── 새 분석 ── -->
+    <section class="pane active" id="p-new">
+      <div class="sec-head">
+        <span class="sec-title">새 분석</span>
+        <span class="sec-sub">영상 · 음성 병렬 분석 후 4-class 판정</span>
+      </div>
+
+      <!-- 서버 연결 -->
+      <div class="card" style="margin-bottom:14px">
+        <div class="card-title">
+          <span class="ct-dot" id="connDot"></span>추론 서버
+          <span class="right" id="connRight">—</span>
+        </div>
+        <div class="card-pad">
+          <div class="connrow">
+            <input class="inp" id="apiBase" placeholder="https://xxxx.trycloudflare.com" spellcheck="false">
+            <button class="btn" id="btnConn">연결 확인</button>
+          </div>
+          <div class="connmsg" id="connMsg"></div>
+        </div>
+      </div>
+
+      <div class="drop" id="drop">
+        <div class="dz-t">영상 파일을 여기에 놓으세요</div>
+        <div class="dz-s">MP4 · MOV · 최대 200 MB</div>
+        <button class="btn primary" id="btnPick">파일 선택</button>
+        <input type="file" id="file" accept="video/*" hidden>
+        <div class="dz-n">분석 모델은 특정 데이터셋으로 학습됐습니다. 학습 범위 밖의 영상은 점수가 실제 조작 여부를 반영하지 못할 수 있어, 결과에 참고용 표시가 붙습니다.</div>
+        <div class="dz-lock" id="dropLock">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="4" y="10" width="16" height="10" rx="2"/><path d="M8 10V7a4 4 0 018 0v3"/></svg>
+          <div>
+            <b>추론 서버에 연결되지 않아 새 분석을 시작할 수 없습니다.</b><br>
+            분석은 서버의 모델이 수행하고, 결과는 분석 기록에 저장됩니다. 이미 분석한 기록은 서버가 끊겨도 열람하고 보고서를 받을 수 있습니다.<br>
+            결과 화면이 어떤 식으로 나오는지는 왼쪽 <b>참고 예시</b>에서 볼 수 있습니다.
+          </div>
+        </div>
+      </div>
+      <div class="card">
+        <div class="card-title"><span class="ct-dot" style="background:var(--c1)"></span>참고 예시
+          <span class="right" id="sampRight">결과 화면 미리보기</span></div>
+        <div class="card-pad"><div class="samp" id="samples"></div></div>
+      </div>
+    </section>
+
+    <!-- ── 분석 중 ── -->
+    <section class="pane" id="p-run"><div class="stages" id="stages"></div></section>
+
+    <!-- ── 분석 결과 ── -->
+    <section class="pane" id="p-result">
+      <div class="report-only" id="reportView"></div>
+
+      <div id="resEmpty" class="notice info">
+        <div>분석된 영상이 없습니다. 왼쪽 <b>참고 예시</b>에서 결과 화면이 어떻게 나오는지 볼 수 있고, 실제 분석은 <b>새 분석</b>에서 시작합니다.</div>
+      </div>
+
+      <div id="resBody" hidden>
+        <div class="topbar">
+          <div class="crumb"><b id="crName"></b><span class="s">/</span><span id="crDur"></span><span class="s">/</span><span id="crJob"></span></div>
+          <div class="dl">
+            <span class="dl-l">보고서</span>
+            <button class="btn" id="dlPdf">PDF</button>
+            <button class="btn" id="dlHtml">HTML</button>
+            <button class="btn" id="dlJson">JSON</button>
+          </div>
+        </div>
+
+        <div class="notice warn sample-banner" id="validityBanner" hidden>
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3.5L2.5 20h19L12 3.5z"/><path d="M12 10v4M12 17.5h.01"/></svg>
+          <div id="validityText"></div>
+        </div>
+
+        <div class="notice info sample-banner" id="sampleBanner" hidden>
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/></svg>
+          <div><b>참고 예시입니다.</b> 지금 이 영상을 분석한 결과가 아니라, 검증셋에서 미리 계산해 둔 결과를 결과 화면이 어떤 식으로 나오는지 보여드리기 위해 띄운 것입니다. 분석 기록에는 남지 않습니다.</div>
+        </div>
+
+        <div class="verdict" id="verdict">
+          <svg class="v-mark" id="vMark" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"></svg>
+          <div class="v-main">
+            <div class="v-class" id="vClass"></div>
+            <div class="v-sub" id="vSub"></div>
+          </div>
+          <span class="v-badge" id="vBadge"></span>
+        </div>
+
+        <div class="notice warn" id="ood" hidden>
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3.5L2.5 20h19L12 3.5z"/><path d="M12 10v4M12 17.5h.01"/></svg>
+          <div><b>참고용 결과입니다.</b> 이 영상은 모델이 학습한 데이터 분포 밖에 있습니다. 점수와 구간은 참고 수준으로만 보시고, 판정 근거로 삼지 마세요.</div>
+        </div>
+
+        <div class="metrics" id="resMetrics"></div>
+
+        <div class="g-media" style="margin-bottom:14px">
+          <div class="card">
+            <div class="screen">
+              <video id="vid" playsinline preload="metadata" hidden></video>
+              <div class="novid" id="noVid">
+                <div class="nv-t">No Preview</div>
+                <div class="nv-s">재생 위치는 타임라인과 연동됩니다</div>
+              </div>
+            </div>
+            <div class="transport">
+              <button class="play" id="btnPlay" aria-label="재생"></button>
+              <div class="tcr"><b id="tcNow">00:00.00</b> / <span id="tcEnd">00:00.00</span></div>
+            </div>
+          </div>
+          <div class="card">
+            <div class="card-title"><span class="ct-dot" style="background:var(--warn)"></span>브랜치별 신호
+              <span class="right">눈금 = 등급 컷</span></div>
+            <div id="meters"></div>
+            <div class="m-foot" id="mFoot"></div>
+          </div>
+        </div>
+
+        <div class="card" style="margin-bottom:14px">
+          <div class="card-title"><span class="ct-dot" style="background:var(--c3)"></span>타임라인
+            <span class="right">클릭 = 해당 시점으로 이동</span></div>
+          <div class="tl">
+            <div class="ruler" id="ruler"></div>
+            <div class="tlbody" id="tlBody"><div class="head" id="head" style="left:0"></div></div>
+          </div>
+        </div>
+
+        <div class="grid-2">
+          <div class="card">
+            <div class="card-title"><span class="ct-dot" style="background:var(--warn)"></span>의심 구간</div>
+            <div id="segs"></div>
+          </div>
+          <div class="card">
+            <div class="card-title"><span class="ct-dot" style="background:var(--c2)"></span>설명</div>
+            <div class="card-pad explain">
+              <div id="explainBody"></div>
+              <div class="disc">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/></svg>
+                <div>이 문단은 위에 표시된 판정·구간·성능 수치만을 입력으로 다시 쓴 것입니다. 표시되지 않은 근거는 포함하지 않습니다.</div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+    </section>
+
+    <!-- ── 분석 상세 ── -->
+    <section class="pane" id="p-detail">
+      <div class="sec-head"><span class="sec-title">분석 상세</span><span class="sec-sub">원시 출력 및 분석 조건</span></div>
+      <div id="detEmpty" class="notice info"><div>분석된 영상이 없습니다.</div></div>
+      <div id="detBody" hidden>
+        <div class="card" style="margin-bottom:14px">
+          <div class="card-title"><span class="ct-dot" style="background:var(--c1)"></span>브랜치 원시 출력</div>
+          <table class="tbl" id="dBranch"></table>
+        </div>
+        <div class="card" style="margin-bottom:14px">
+          <div class="card-title"><span class="ct-dot" style="background:var(--warn)"></span>전체 의심 구간</div>
+          <table class="tbl" id="dSeg"></table>
+        </div>
+        <div class="card">
+          <div class="card-title"><span class="ct-dot" style="background:var(--c3)"></span>분석 조건</div>
+          <table class="tbl" id="dMeta"></table>
+        </div>
+      </div>
+    </section>
+
+  </div></main>
+</div>
+
+<script>
+/* ══════════════════════════════════════════════════════════════
+   1. 설정 — 측정 결과가 나오면 여기만 교체합니다
+   ══════════════════════════════════════════════════════════════ */
+const CONFIG={
+  cuts:{high:0.70,medium:0.35},
+  levelName:{high:'높음',medium:'보통',low:'낮음'},
+  classLabel:{real:'조작 흔적 없음',audio_fake:'음성 조작 의심',video_fake:'영상 조작 의심',both_fake:'영상·음성 조작 의심'},
+  classShort:{real:'흔적 없음',audio_fake:'음성 의심',video_fake:'영상 의심',both_fake:'둘 다 의심'},
+  segCut:0.60, segMinDur:0.4,
+};
+
+const PERF={ dataset:'LAV-DF (검증셋)' };
+
+/* ══════════════════════════════════════════════════════════════
+   2. 추론 서버 연결
+
+   online : 서버의 GenD / AASIST / GMU 가 실제로 추론합니다.
+            업로드와 샘플 모두 서버를 거칩니다.
+   demo   : 서버가 없을 때. 사전 계산된 검증셋 샘플만 재생합니다.
+            추론이 아니므로 업로드는 받지 않습니다.
+
+   서버 주소는 ?api=... 쿼리로도 지정할 수 있습니다.
+     예) index.html?api=https://xxxx.trycloudflare.com
+   ══════════════════════════════════════════════════════════════ */
+const STAGES=['재인코딩 정규화','얼굴 검출 · crop','영상 브랜치 (GenD)','음성 브랜치 (AASIST)','융합 판정 (GMU)','설명 생성'];
+
+const API={
+  base: new URLSearchParams(location.search).get('api')
+        || (location.protocol.startsWith('http') ? location.origin : ''),
+  mode: 'demo',
+  info: null,
+  url(p){ return (this.base||'').replace(/\/$/,'') + p; },
+  async check(){
+    if(!this.base){ this.mode='demo'; this.info=null; renderConn(); return; }
+    try{
+      const c=new AbortController();
+      const t=setTimeout(()=>c.abort(),3000);
+      const res=await fetch(this.url('/api/health'),{signal:c.signal});
+      clearTimeout(t);
+      if(!res.ok) throw new Error('HTTP '+res.status);
+      this.info=await res.json();
+      this.mode='online';
+    }catch(e){
+      this.mode='demo'; this.info=null;
+    }
+    renderConn();
+  },
+};
+
+const HISTORY=[];
+
+async function runAnalysis(input,onStage){
+  /* ── 데모 모드: 사전 계산 결과 재생 ── */
+  if(API.mode!=='online'){
+    if(input.kind!=='sample') throw new Error('데모 모드에서는 업로드 분석을 할 수 없습니다.');
+    for(let i=0;i<STAGES.length;i++){ onStage(i,STAGES); await sleep(200); }
+    onStage(STAGES.length,STAGES);
+    const r=structuredClone(SAMPLES[input.index]);
+    r.job_id='D-'+Math.random().toString(36).slice(2,8).toUpperCase();
+    r.analyzed_at=new Date();
+    r.mode='demo';
+    return r;
+  }
+
+  /* ── 온라인 모드: 서버가 추론 ── */
+  let job_id;
+  if(input.kind==='sample'){
+    const res=await fetch(API.url('/api/analyze/sample'),{
+      method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({sample_id:SAMPLES[input.index].display_name})});
+    ({job_id}=await res.json());
+  }else{
+    const fd=new FormData(); fd.append('file',input.file);
+    const res=await fetch(API.url('/api/analyze'),{method:'POST',body:fd});
+    if(!res.ok) throw new Error('업로드 실패 (HTTP '+res.status+')');
+    ({job_id}=await res.json());
+  }
+
+  while(true){
+    const j=await (await fetch(API.url('/api/jobs/'+job_id))).json();
+    onStage(j.stage ?? 0, j.stage_names || STAGES);
+    if(j.status==='done'){
+      const r=j.result;
+      r.analyzed_at=new Date(r.analyzed_at || Date.now());
+      r.mode='online';
+      if(r.video_url && !/^https?:/.test(r.video_url)) r.video_url=API.url(r.video_url);
+      return r;
+    }
+    if(j.status==='failed') throw new Error(j.error||'분석 실패');
+    await sleep(1000);
+  }
+}
+
+/* 연결 상태를 화면에 반영 */
+function renderConn(){
+  const on=API.mode==='online';
+  const dot=$('#connDot'), bd=$('#bdConn');
+  dot.style.background = on ? cssv('--c2') : cssv('--warn');
+  bd.textContent = on ? '서버 연결됨' : '데모 모드';
+  bd.className = 'badge ' + (on ? 'b-ok' : 'b-warn');
+  $('#connRight').textContent = on
+    ? (API.info?.device || 'ready')
+    : (API.base ? '응답 없음' : '주소 미설정');
+  $('#drop').classList.toggle('locked', !on);
+  $('#sampRight').textContent = '사전 계산된 결과 · 기록에 남지 않음';
+  renderSideAll();
+  $('#connMsg').innerHTML = on
+    ? (()=>{
+        const v=API.info?.validity;
+        const head=`모델이 서버에 올라와 있습니다: <b>${(API.info?.models||[]).join(' · ')}</b>`;
+        return v && v.level!=='validated'
+          ? head+`<br><span style="color:var(--warn)">검증 전 상태 — ${esc(v.note)}</span>`
+          : head;
+      })()
+    : `서버에 연결되지 않아 <b>데모 모드</b>로 동작합니다. 검증셋 샘플은 사전 계산된 결과이며, 새 영상 분석은 불가능합니다.<br>
+       서버를 여시려면 랩 서버에서 <code>cloudflared tunnel --url http://localhost:8000</code> 을 실행하고, 출력된 주소를 위에 붙여넣으세요.`;
+}
+
+/* ══ 3. mock 생성 (LAV-DF 특성 반영: 영상 ~8.5s, 조작 ~0.65s) ══ */
+const levelOf=s=>s>=CONFIG.cuts.high?'high':s>=CONFIG.cuts.medium?'medium':'low';
+const isWarn=l=>l==='high'||l==='medium';
+function lcg(s){return()=>(s=(s*1664525+1013904223)%4294967296)/4294967296}
+function videoTrack(d,f,on,rnd,n=32){const o=[],st=d/n;
+  for(let i=0;i<n;i++){const t=i*st,m=t+st/2;let s=0.05+rnd()*0.12;
+    if(on&&f){if(m>=f[0]&&m<=f[1])s=0.73+rnd()*0.25;else if(Math.abs(m-(f[0]+f[1])/2)<1.1)s=0.20+rnd()*0.18;}
+    o.push({start_sec:+t.toFixed(3),end_sec:+(t+st).toFixed(3),fake_score:+s.toFixed(4)});}
+  return o;}
+function audioTrack(d,f,on,rnd,w=4.04){const hop=w/2,o=[];
+  for(let s0=0;s0<Math.max(d-w,0)+hop;s0+=hop){
+    const a=Math.min(s0,Math.max(d-w,0)),b=Math.min(a+w,d);let s=0.004+rnd()*0.028;
+    if(on&&f){const ov=Math.max(0,Math.min(b,f[1])-Math.max(a,f[0]));
+      if(ov>0)s=Math.min(0.999,0.30+(ov/(f[1]-f[0]))*(0.55+rnd()*0.4));}
+    o.push({start_sec:+a.toFixed(4),end_sec:+b.toFixed(4),fake_score:+s.toFixed(6)});if(b>=d)break;}
+  return o;}
+function buildResult({name,dur,cls,forged,ood=false,videoUrl=null,seed=7}){
+  const rnd=lcg(seed);
+  const vOn=cls==='video_fake'||cls==='both_fake',aOn=cls==='audio_fake'||cls==='both_fake';
+  const vTl=videoTrack(dur,forged,vOn,rnd),aTl=audioTrack(dur,forged,aOn,rnd);
+  const top=[...vTl].sort((x,y)=>y.fake_score-x.fake_score).slice(0,4);
+  const vS=top.reduce((a,b)=>a+b.fake_score,0)/top.length;
+  const aS=Math.max(...aTl.map(x=>x.fake_score));
+  const branches=[
+    {id:'video',label:'영상',model:'GenD · CLIP ViT-L (fp16, 16f)',agg:'상위 4프레임 평균',available:true,score:+vS.toFixed(4),timeline:vTl},
+    {id:'audio',label:'음성',model:'AASIST-Robust',agg:'4.04s 창 / 50% overlap 최대값',available:true,score:+aS.toFixed(4),timeline:aTl},
+    // 싱크 브랜치 연동 시 아래 주석 해제
+    // {id:'sync',label:'싱크',model:'DiMoDif',agg:'—',available:false,score:null,timeline:[]},
+  ];
+  branches.forEach(b=>b.level=b.available?levelOf(b.score):null);
+  return{job_id:'J-MOCK',display_name:name,source:videoUrl?'upload':'sample',video_url:videoUrl,
+    duration_sec:dur,analyzed_window:{start_sec:0,end_sec:dur},
+    verdict:{class:cls,level:cls==='real'?'low':levelOf(Math.max(vS,aS)),fusion:'GMU (영상 + 음성)'},
+    branches,suspicious_segments:extractSegments(branches),
+    validity:{level:'validated',branches:{video:'validated',audio:'validated',fusion:'validated'},
+              unvalidated:[],note:'모든 브랜치가 검증된 가중치로 동작합니다.'},
+    reliability:{dataset:PERF.dataset,note:(cls==='video_fake'||cls==='both_fake')
+      ?'영상 조작 유형은 입 주변만 바뀌는 방식이라 다른 유형보다 탐지 성능이 낮습니다.'
+      :'이 유형은 검증셋에서 안정적으로 탐지됐습니다.'},
+    meta:{preprocessed:true,ood_warning:ood}};
+}
+function extractSegments(branches){
+  const m=[];branches.filter(b=>b.available).forEach(b=>
+    b.timeline.filter(s=>s.fake_score>=CONFIG.segCut).forEach(s=>m.push({...s,branch:b.id})));
+  if(!m.length)return[];m.sort((a,b)=>a.start_sec-b.start_sec);
+  const o=[];let c={start_sec:m[0].start_sec,end_sec:m[0].end_sec,branches:new Set([m[0].branch]),peak:m[0].fake_score};
+  for(const x of m.slice(1)){
+    if(x.start_sec<=c.end_sec+0.15){c.end_sec=Math.max(c.end_sec,x.end_sec);c.branches.add(x.branch);c.peak=Math.max(c.peak,x.fake_score);}
+    else{o.push(c);c={start_sec:x.start_sec,end_sec:x.end_sec,branches:new Set([x.branch]),peak:x.fake_score};}}
+  o.push(c);
+  return o.filter(s=>s.end_sec-s.start_sec>=CONFIG.segMinDur)
+    .map(s=>({start_sec:+s.start_sec.toFixed(2),end_sec:+s.end_sec.toFixed(2),branches:[...s.branches],peak:+s.peak.toFixed(3)}));
+}
+const SAMPLES=[
+  buildResult({name:'lavdf_00412.mp4',dur:8.62,cls:'real',      forged:null,       seed:11}),
+  buildResult({name:'lavdf_01937.mp4',dur:8.41,cls:'audio_fake',forged:[2.95,3.62],seed:23}),
+  buildResult({name:'lavdf_00755.mp4',dur:8.90,cls:'video_fake',forged:[5.11,5.79],seed:37}),
+  buildResult({name:'lavdf_02264.mp4',dur:9.14,cls:'both_fake', forged:[4.28,4.96],seed:53}),
+];
+
+/* ══ 4. 유틸 ══ */
+const $=s=>document.querySelector(s);
+const el=(t,c,x)=>{const n=document.createElement(t);if(c)n.className=c;if(x!=null)n.textContent=x;return n;};
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+const cssv=n=>getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+const fmt=t=>{t=Math.max(0,t||0);
+  return `${String(Math.floor(t/60)).padStart(2,'0')}:${String(Math.floor(t%60)).padStart(2,'0')}.${String(Math.floor((t%1)*100)).padStart(2,'0')}`;};
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const ago=d=>{const s=(Date.now()-d)/1000;
+  return s<60?'방금':s<3600?`${Math.floor(s/60)}분 전`:s<86400?`${Math.floor(s/3600)}시간 전`:`${Math.floor(s/86400)}일 전`;};
+const ICON={
+  play:'<svg width="11" height="12" viewBox="0 0 11 12" fill="currentColor"><path d="M0 0l11 6-11 6z"/></svg>',
+  pause:'<svg width="10" height="12" viewBox="0 0 10 12" fill="currentColor"><rect width="3.4" height="12"/><rect x="6.6" width="3.4" height="12"/></svg>',
+  warn:'<path d="M12 3.5L2.5 20h19L12 3.5z"/><path d="M12 10v4M12 17.5h.01"/>',
+  ok:'<circle cx="12" cy="12" r="9.2"/><path d="M8 12.4l2.8 2.8L16.4 9.6"/>',
+};
+
+/* ══ 5. 플레이어 ══ */
+const player={
+  dur:0,t:0,playing:false,real:false,stopAt:null,_raf:null,_last:0,
+  attach(url,dur){this.detach();this.dur=dur;this.t=0;this.real=!!url;this.stopAt=null;
+    const v=$('#vid');
+    if(url){v.src=url;v.hidden=false;$('#noVid').hidden=true;
+      v.ontimeupdate=()=>{this.t=v.currentTime;tick();this._guard();};
+      v.onended=()=>{this.playing=false;this.stopAt=null;markSeg(null);syncBtn();};
+    }else{v.removeAttribute('src');v.hidden=true;$('#noVid').hidden=false;}
+    tick();},
+  detach(){this.pause();this.stopAt=null;const v=$('#vid');v.ontimeupdate=null;v.onended=null;},
+  play(){if(this.t>=this.dur-0.02)this._set(0);this.playing=true;syncBtn();
+    if(this.real)$('#vid').play();else{this._last=performance.now();this._raf=requestAnimationFrame(this._step.bind(this));}},
+  pause(){this.playing=false;syncBtn();if(this.real)$('#vid').pause();
+    if(this._raf){cancelAnimationFrame(this._raf);this._raf=null;}},
+  toggle(){this.playing?this.pause():this.play();},
+  seek(t){this.stopAt=null;markSeg(null);this._set(t);},
+  _set(t){this.t=Math.max(0,Math.min(this.dur,t));if(this.real)$('#vid').currentTime=this.t;tick();},
+  playRange(a,b,i){this.stopAt=null;this._set(Math.max(0,a));this.stopAt=Math.min(b,this.dur);markSeg(i);this.play();},
+  _guard(){if(this.stopAt!=null&&this.t>=this.stopAt){this.stopAt=null;this.pause();markSeg(null);}},
+  _step(now){if(!this.playing)return;
+    this.t=Math.min(this.dur,this.t+(now-this._last)/1000);this._last=now;tick();
+    if(this.stopAt!=null&&this.t>=this.stopAt){this.stopAt=null;this.pause();markSeg(null);return;}
+    if(this.t>=this.dur){this.pause();markSeg(null);return;}
+    this._raf=requestAnimationFrame(this._step.bind(this));},
+};
+const syncBtn=()=>{$('#btnPlay').innerHTML=player.playing?ICON.pause:ICON.play;};
+function markSeg(i){document.querySelectorAll('.seg').forEach((n,k)=>n.classList.toggle('on',i!=null&&k===i));}
+let R=null,ACTIVE=null;
+function tick(){if(!R)return;$('#head').style.left=(player.t/R.duration_sec*100)+'%';$('#tcNow').textContent=fmt(player.t);}
+
+/* ══ 6. 사이드바 · 네비 ══ */
+function renderSampleNav(){
+  const b=$('#sampleNav'); b.innerHTML='';
+  SAMPLES.forEach((s,i)=>{
+    const n=el('button','hist-item'+(ACTIVE==='sample:'+i?' active':''));
+    n.append(el('span','hdot'+(s.verdict.class==='real'?'':' warn')),
+             el('span','htxt',CONFIG.classShort[s.verdict.class]),
+             el('span','htime','예시'));
+    n.title=`${s.display_name} · ${CONFIG.classLabel[s.verdict.class]} (사전 계산된 예시)`;
+    n.onclick=()=>openSample(i);
+    b.append(n);
+  });
+}
+function renderHist(){
+  const h=$('#hist'); h.innerHTML='';
+  $('#histNote').textContent = API.mode==='online' ? '' : '서버 연결 필요';
+  if(!HISTORY.length){
+    h.append(el('div','hempty', API.mode==='online'
+      ? '분석한 영상이 여기에 쌓입니다.'
+      : '기록이 없습니다. 새 분석은 서버 연결이 필요하며, 이미 분석한 결과는 서버가 끊겨도 계속 열람할 수 있습니다.'));
+    return;
+  }
+  HISTORY.forEach(r=>{
+    const b=el('button','hist-item'+(ACTIVE==='job:'+r.job_id?' active':''));
+    b.append(el('span','hdot'+(r.verdict.class==='real'?'':' warn')),
+             el('span','htxt',r.display_name),el('span','htime',ago(r.analyzed_at)));
+    b.title=`${r.display_name} · ${CONFIG.classLabel[r.verdict.class]}`;
+    b.onclick=()=>{ACTIVE='job:'+r.job_id;renderResult(r);go('result');renderSideAll();};
+    h.append(b);
+  });
+}
+function renderSideAll(){ renderSampleNav(); renderHist(); }
+
+/* 참고 예시 — 분석이 아니므로 기록에 남기지 않습니다 */
+function openSample(i){
+  const r=structuredClone(SAMPLES[i]);
+  r.is_sample=true;
+  r.job_id='SAMPLE-'+String(i+1).padStart(2,'0');
+  r.analyzed_at=new Date();
+  ACTIVE='sample:'+i;
+  renderResult(r); renderSideAll(); go('result');
+}
+
+function go(p){
+  document.querySelectorAll('.pane').forEach(n=>n.classList.remove('active'));
+  const t=$('#p-'+p); if(t)t.classList.add('active');
+  document.querySelectorAll('.nav-item').forEach(n=>n.classList.toggle('active',n.dataset.p===p));
+  $('#sidebar').classList.remove('open');
+  $('.main').scrollTop=0;
+  $('#btnReport').hidden = !(R && (p==='result'||p==='detail'));
+}
+
+/* ══ 7. 결과 렌더 ══ */
+function renderMetricsRow(r){
+  const box=$('#resMetrics');box.innerHTML='';
+  const seg=r.suspicious_segments;
+  const total=seg.reduce((a,s)=>a+(s.end_sec-s.start_sec),0);
+  const rows=[
+    ['판정',CONFIG.classShort[r.verdict.class], r.verdict.class!=='real', ''],
+    ['신뢰도',r.verdict.class==='real'?'—':CONFIG.levelName[r.verdict.level], r.verdict.class!=='real',''],
+    ['의심 구간',seg.length, seg.length>0, seg.length?`총 ${total.toFixed(2)}s`:'없음'],
+    ['영상 길이',r.duration_sec.toFixed(2)+'s',false,'분석 완료'],
+  ];
+  rows.forEach(([l,v,w,s])=>{
+    const c=el('div','mc');
+    c.append(el('div','mc-l',l));
+    const vv=el('div','mc-v'+(w?' warn':''),String(v));
+    if(l==='판정')vv.style.fontSize='17px';
+    c.append(vv);
+    if(s)c.append(el('div','mc-s',s));
+    box.append(c);
+  });
+}
+function renderMeters(r){
+  const box=$('#meters');box.innerHTML='';
+  r.branches.forEach(b=>{
+    const m=el('div','meter');
+    const top=el('div','m-top');
+    top.append(el('div','m-lab',b.label));
+    if(b.available)top.append(el('div','m-val',b.score.toFixed(3)));
+    const lv=el('div','m-lvl'+(b.available&&isWarn(b.level)?' warn':''),b.available?CONFIG.levelName[b.level]:'미연동');
+    top.append(lv);m.append(top);
+    const tr=el('div','track');
+    if(b.available){const f=el('div','fill'+(isWarn(b.level)?' warn':''));f.style.width=(b.score*100)+'%';tr.append(f);}
+    [CONFIG.cuts.medium,CONFIG.cuts.high].forEach(c=>{const k=el('div','cut');k.style.left=(c*100)+'%';tr.append(k);});
+    m.append(tr);
+    const cl=el('div','cutlab');
+    const a=el('i',null,'보통');a.style.left=(CONFIG.cuts.medium*100)+'%';
+    const c2=el('i',null,'높음');c2.style.left=(CONFIG.cuts.high*100)+'%';
+    cl.append(a,c2);m.append(cl);box.append(m);
+  });
+}
+function renderRuler(r){
+  const ru=$('#ruler');ru.innerHTML='';
+  const d=r.duration_sec,st=d<=12?1:d<=40?5:10;
+  for(let t=0;t<=d;t+=st){const k=el('div','tick');k.style.left=(t/d*100)+'%';k.append(el('i',null,t+'s'));ru.append(k);}
+}
+function renderTracks(r){
+  const body=$('#tlBody');[...body.querySelectorAll('.trow,.band')].forEach(n=>n.remove());
+  const d=r.duration_sec,N=200;
+  r.branches.forEach(b=>{
+    const row=el('div','trow');row.append(el('div','t-lab',b.label));
+    const lane=el('div','lane');
+    if(b.available&&b.timeline.length){
+      for(let i=0;i<N;i++){
+        const t=(i+0.5)/N*d;let s=0;
+        for(const g of b.timeline)if(t>=g.start_sec&&t<=g.end_sec)s=Math.max(s,g.fake_score);
+        const bar=el('div','b'+(s>=CONFIG.cuts.medium?' warn':''));
+        bar.style.height=Math.max(7,s*100)+'%';
+        if(s<CONFIG.cuts.medium)bar.style.opacity=0.3+s*1.0;
+        lane.append(bar);}
+    }else lane.append(el('div','et','브랜치 미연동'));
+    row.append(lane);body.append(row);
+  });
+  r.suspicious_segments.forEach(s=>{
+    const bd=el('div','band');
+    bd.style.left=(s.start_sec/d*100)+'%';
+    bd.style.width=((s.end_sec-s.start_sec)/d*100)+'%';body.append(bd);});
+}
+function renderSegs(r){
+  const box=$('#segs');box.innerHTML='';
+  if(!r.suspicious_segments.length){box.append(el('div','seg-none','임계값을 넘는 구간이 없습니다.'));return;}
+  r.suspicious_segments.forEach((s,i)=>{
+    const names=s.branches.map(id=>r.branches.find(b=>b.id===id).label);
+    const row=el('div','seg');
+    row.append(el('div','seg-t',`${s.start_sec.toFixed(2)}s – ${s.end_sec.toFixed(2)}s`));
+    const bd=el('div','seg-b');
+    bd.append(el('div','seg-src',names.join(' · ')));
+    bd.append(el('div','seg-d',names.length>1?'두 브랜치에서 동시에 신호가 나타난 구간입니다.'
+      :`${names[0]} 분석에서 임계값을 넘는 신호가 이어진 구간입니다.`));
+    row.append(bd);
+    const g=el('button','btn','구간 재생');
+    g.onclick=()=>player.playRange(s.start_sec-0.3,s.end_sec+0.25,i);
+    row.append(g);box.append(row);
+  });
+}
+/* 설명 문단 — verdict / suspicious_segments / reliability 세 필드만 입력으로 씁니다 (AGENTS.md 3-4).
+   화면(#explainBody)과 보고서(buildReportHTML)가 같은 문단을 씁니다. */
+function explainParagraphs(r){
+  const on=r.branches.filter(b=>b.available&&isWarn(b.level));
+  let p1;
+  if(r.verdict.class==='real')p1='분석한 브랜치 모두에서 조작 신호가 임계값을 넘지 않았습니다.';
+  else{p1=`${on.map(b=>b.label).join('과 ')} 분석에서 조작 신호가 나타났습니다.`;
+    if(r.suspicious_segments.length){const s=r.suspicious_segments[0];
+      p1+=` 특히 ${s.start_sec.toFixed(1)}~${s.end_sec.toFixed(1)}초 구간에서 신호가 가장 강했습니다.`;}}
+  return [p1, r.reliability.note];
+}
+function renderExplain(r){
+  const box=$('#explainBody');box.innerHTML='';
+  explainParagraphs(r).forEach(t=>box.append(el('p',null,t)));
+}
+
+/* ── 보고서 (인쇄 · HTML 다운로드 · JSON 다운로드 공용) ── */
+function reportTimelineBars(b,dur){
+  if(!b.available||!b.timeline.length)
+    return `<div class="rp-tlrow"><div class="l">${esc(b.label)}</div>`+
+      `<div class="rp-lane" style="align-items:center;padding-left:2mm;color:#999;font-size:7pt">브랜치 미연동</div></div>`;
+  const N=60;let bars='';
+  for(let i=0;i<N;i++){
+    const t=(i+0.5)/N*dur;let s=0;
+    for(const g of b.timeline)if(t>=g.start_sec&&t<=g.end_sec)s=Math.max(s,g.fake_score);
+    bars+=`<i class="${s>=CONFIG.cuts.medium?'hi':''}" style="height:${Math.max(8,s*100)}%"></i>`;
+  }
+  return `<div class="rp-tlrow"><div class="l">${esc(b.label)}</div><div class="rp-lane">${bars}</div></div>`;
+}
+function buildReportHTML(r){
+  const [p1,p2]=explainParagraphs(r);
+  const unvalidated=(r.validity.unvalidated||[]).map(esc).join(', ');
+  return `<div class="rp">
+    <div class="rp-head">
+      <h1>Multimodal Deepfake Analysis · 보고서</h1>
+      <div class="rh">Job ${esc(r.job_id)}<br>${esc(r.display_name)}<br>${new Date(r.analyzed_at).toLocaleString('ko-KR')}</div>
+    </div>
+    <div class="rp-stamp">${r.validity.level==='validated'?'검증 완료':'미검증 · '+esc(r.validity.level)}</div>
+
+    <div class="rp-verdict">
+      <div class="vc">${esc(CONFIG.classLabel[r.verdict.class])}</div>
+      <div class="vb">${r.verdict.class==='real'?'신호 없음':'신뢰도 '+esc(CONFIG.levelName[r.verdict.level])}</div>
+    </div>
+
+    <div class="rp-sec"><h2>개요</h2>
+      <table class="rp-kv">
+        <tr><td>Job ID</td><td>${esc(r.job_id)}</td></tr>
+        <tr><td>파일명</td><td>${esc(r.display_name)}</td></tr>
+        <tr><td>영상 길이</td><td>${r.duration_sec.toFixed(2)}s</td></tr>
+        <tr><td>분석 구간</td><td>${r.analyzed_window.start_sec.toFixed(2)}s – ${r.analyzed_window.end_sec.toFixed(2)}s</td></tr>
+        <tr><td>판정 방식</td><td>${esc(r.verdict.fusion)}</td></tr>
+        <tr><td>검증 데이터셋</td><td>${esc(r.reliability.dataset)}</td></tr>
+        <tr><td>SHA-256</td><td>${esc(r.meta.sha256)}</td></tr>
+      </table>
+    </div>
+
+    <div class="rp-sec"><h2>브랜치별 결과</h2>
+      <table class="rp-t">
+        <tr><th>브랜치</th><th>모델</th><th>집계</th><th>score</th><th>등급</th></tr>
+        ${r.branches.map(b=>`<tr><td>${esc(b.label)}</td><td>${esc(b.model)}</td><td>${esc(b.agg)}</td>`+
+          `<td class="n">${b.available?b.score.toFixed(4):'—'}</td>`+
+          `<td>${b.available?esc(CONFIG.levelName[b.level]):'미연동'}</td></tr>`).join('')}
+      </table>
+    </div>
+
+    <div class="rp-sec"><h2>의심 구간</h2>
+      ${r.suspicious_segments.length?`<table class="rp-t">
+        <tr><th>시작</th><th>종료</th><th>반응 브랜치</th><th>최대 score</th></tr>
+        ${r.suspicious_segments.map(s=>`<tr><td class="n">${s.start_sec.toFixed(2)}s</td><td class="n">${s.end_sec.toFixed(2)}s</td>`+
+          `<td>${s.branches.map(id=>esc(r.branches.find(b=>b.id===id).label)).join(', ')}</td>`+
+          `<td class="n">${s.peak.toFixed(3)}</td></tr>`).join('')}
+      </table>`:`<p class="rp-p">임계값을 넘는 구간이 없습니다.</p>`}
+    </div>
+
+    <div class="rp-sec"><h2>타임라인</h2>
+      <div class="rp-tl">${r.branches.map(b=>reportTimelineBars(b,r.duration_sec)).join('')}</div>
+      <div class="rp-axis"><span>0s</span><span>${r.duration_sec.toFixed(1)}s</span></div>
+    </div>
+
+    <div class="rp-sec"><h2>설명</h2>
+      <p class="rp-p">${esc(p1)}</p>
+      <p class="rp-p">${esc(p2)}</p>
+    </div>
+
+    ${r.validity.level!=='validated'?`<div class="rp-note"><b>검증 전 상태입니다.</b> ${esc(r.validity.note)}</div>`:''}
+
+    <div class="rp-sec"><h2>한계</h2>
+      <ul class="rp-lim">
+        <li>이 결과는 파이프라인 동작 확인용이며, 미검증 브랜치(${unvalidated||'없음'})의 판정에는 의미를 두지 않아야 합니다.</li>
+        <li>등급 임계값(보통 ≥ ${CONFIG.cuts.medium} · 높음 ≥ ${CONFIG.cuts.high})은 잠정값이며 검증셋 재측정 후 조정됩니다.</li>
+        ${r.meta.ood_warning?'<li>분석 대상이 학습 분포 밖(OOD)일 수 있습니다. 참고용으로만 보십시오.</li>':''}
+      </ul>
+    </div>
+
+    <div class="rp-foot">
+      pipeline ${esc(r.versions?.pipeline)} · video ${esc(r.versions?.video)} · audio ${esc(r.versions?.audio)} · fusion ${esc(r.versions?.fusion)}<br>
+      생성 시각 ${new Date().toLocaleString('ko-KR')}
+    </div>
+  </div>`;
+}
+function downloadBlob(content,type,filename){
+  const blob=new Blob([content],{type});
+  const a=document.createElement('a');
+  a.href=URL.createObjectURL(blob);a.download=filename;a.click();
+  URL.revokeObjectURL(a.href);
+}
+function downloadReportHTML(r){
+  const css=document.querySelector('style').textContent;
+  const html=`<!doctype html><html lang="ko"><head><meta charset="utf-8">`+
+    `<title>보고서 · ${esc(r.display_name)}</title><style>${css}</style></head>`+
+    `<body><div class="pane active" id="p-result"><div id="reportView" style="display:block">`+
+    `${buildReportHTML(r)}</div></div></body></html>`;
+  downloadBlob(html,'text/html',`report_${r.job_id}.html`);
+}
+function downloadReportJSON(r){
+  const {mode,...clean}=r;
+  downloadBlob(JSON.stringify(clean,null,2),'application/json',`result_${r.job_id}.json`);
+}
+function renderDetail(r){
+  $('#detEmpty').hidden=true;$('#detBody').hidden=false;
+  const bt=$('#dBranch');
+  bt.innerHTML='<tr><th>브랜치</th><th>모델</th><th>집계 방식</th><th>score</th><th>등급</th></tr>';
+  r.branches.forEach(b=>{const tr=document.createElement('tr');
+    tr.innerHTML=`<td>${b.label}</td><td>${b.model}</td><td>${b.agg}</td>`+
+      `<td class="n">${b.available?b.score.toFixed(4):'—'}</td>`+
+      `<td>${b.available?`<span class="chip ${isWarn(b.level)?'c':'d'}">${CONFIG.levelName[b.level]}</span>`:'<span class="chip d">미연동</span>'}</td>`;
+    bt.append(tr);});
+  const st=$('#dSeg');
+  if(r.suspicious_segments.length){
+    st.innerHTML='<tr><th>시작</th><th>종료</th><th>길이</th><th>반응 브랜치</th><th>최대 score</th></tr>';
+    r.suspicious_segments.forEach(s=>{const tr=document.createElement('tr');
+      tr.innerHTML=`<td class="n">${s.start_sec.toFixed(2)}s</td><td class="n">${s.end_sec.toFixed(2)}s</td>`+
+        `<td class="n">${(s.end_sec-s.start_sec).toFixed(2)}s</td>`+
+        `<td>${s.branches.map(id=>r.branches.find(b=>b.id===id).label).join(', ')}</td>`+
+        `<td class="n">${s.peak.toFixed(3)}</td>`;st.append(tr);});
+  }else st.innerHTML='<tr><td>임계값을 넘는 구간이 없습니다.</td></tr>';
+  const mt=$('#dMeta');
+  mt.innerHTML='<tr><th>항목</th><th>값</th></tr>';
+  [['판정 방식',r.verdict.fusion],['검증 데이터',r.reliability.dataset],
+   ['등급 임계값',`보통 ≥ ${CONFIG.cuts.medium} · 높음 ≥ ${CONFIG.cuts.high}`],
+   ['구간 추출 기준',`score ≥ ${CONFIG.segCut}, 최소 ${CONFIG.segMinDur}s 지속`],
+   ['전처리',r.meta.preprocessed?'재인코딩 정규화 적용':'원본 그대로'],
+   ['분석 구간',`${r.analyzed_window.start_sec.toFixed(2)}s – ${r.analyzed_window.end_sec.toFixed(2)}s`],
+   ['분포 경고',r.meta.ood_warning?'학습 분포 밖 (참고용)':'없음']]
+   .forEach(([k,v])=>{const tr=document.createElement('tr');tr.innerHTML=`<td>${k}</td><td class="n">${v}</td>`;mt.append(tr);});
+}
+function renderResult(r){
+  R=r;
+  $('#resEmpty').hidden=true;$('#resBody').hidden=false;
+  $('#crName').textContent=r.display_name;
+  $('#crDur').textContent=r.duration_sec.toFixed(2)+'s';
+  $('#crJob').textContent=r.job_id;
+  $('#ood').hidden=!r.meta.ood_warning;
+  const clean=r.verdict.class==='real';
+  $('#verdict').className='verdict'+(clean?'':' warn');
+  $('#vMark').innerHTML=clean?ICON.ok:ICON.warn;
+  $('#vClass').textContent=CONFIG.classLabel[r.verdict.class];
+  $('#vSub').textContent=`${r.branches.filter(b=>b.available).map(b=>b.label).join(' · ')} 분석 결과를 합쳐 판정했습니다.`;
+  $('#vBadge').textContent=clean?'신호 없음':'신뢰도 '+CONFIG.levelName[r.verdict.level];
+  $('#mFoot').textContent=r.reliability.note;
+  $('#bdStatus').textContent='완료';
+  renderMetricsRow(r);renderMeters(r);renderRuler(r);renderTracks(r);
+  renderSegs(r);renderExplain(r);renderDetail(r);
+  $('#reportView').innerHTML=buildReportHTML(r);
+  $('#sampleBanner').hidden=!r.is_sample;
+  const val=r.validity;
+  const bad=val && val.level!=='validated';
+  $('#validityBanner').hidden=!bad;
+  if(bad) $('#validityText').innerHTML=
+    `<b>검증 전 상태입니다.</b> ${esc(val.note)} 이 화면은 파이프라인이 끝까지 도는지 확인하기 위한 것이며, 판정과 구간은 실제 탐지 결과가 아닙니다.`;
+  $('#tcEnd').textContent=fmt(r.duration_sec);
+  player.attach(r.video_url,r.duration_sec);syncBtn();
+}
+
+/* ══ 10. 흐름 ══ */
+function renderSamples(){
+  const g=$('#samples');g.innerHTML='';
+  SAMPLES.forEach((s,i)=>{
+    const b=el('button','sampbtn');
+    b.append(el('div','sb-n',s.display_name),
+             el('div','sb-l',CONFIG.classLabel[s.verdict.class]),
+             el('div','sb-m',`${s.duration_sec.toFixed(2)}s · LAV-DF`));
+    b.onclick=()=>openSample(i);
+    g.append(b);
+  });
+}
+async function start(input){
+  if(API.mode!=='online'){ go('new'); return; }   // 분석과 기록은 서버 연결 시에만
+  ACTIVE=null;renderSideAll();
+  document.querySelectorAll('.pane').forEach(n=>n.classList.remove('active'));
+  $('#p-run').classList.add('active');
+  $('#bdStatus').textContent='분석 중';
+  const box=$('#stages');box.innerHTML='';let nodes=[];
+  const onStage=(i,names)=>{
+    if(!nodes.length)nodes=names.map(n=>{const d=el('div','stage');
+      d.append(el('div','d'),el('div',null,n),el('div','st',''));box.append(d);return d;});
+    nodes.forEach((n,k)=>{n.className='stage'+(k<i?' done':k===i?' run':'');
+      n.lastChild.textContent=k<i?'완료':k===i?'진행 중':'';});
+  };
+  try{
+    const r=await runAnalysis(input,onStage);
+    await sleep(160);
+    HISTORY.unshift(r);ACTIVE='job:'+r.job_id;
+    renderResult(r);renderSideAll();go('result');
+  }catch(e){
+    $('#bdStatus').textContent='실패';
+    box.innerHTML='';
+    const n=el('div','notice warn');
+    n.append(el('div',null,'분석에 실패했습니다. '+(e.message||'')));
+    box.append(n);
+    const b=el('button','btn','새 분석으로 돌아가기');
+    b.style.marginTop='12px'; b.onclick=()=>{go('new');$('#bdStatus').textContent='준비';};
+    box.append(b);
+    API.check();
+  }
+}
+async function handleFile(f){
+  if(!f)return;
+  if(API.mode!=='online'){ go('new'); return; }   // 데모 모드에서는 업로드를 받지 않음
+  const url=URL.createObjectURL(f),p=document.createElement('video');
+  p.preload='metadata';p.src=url;
+  const duration=await new Promise(res=>{
+    p.onloadedmetadata=()=>res(isFinite(p.duration)?p.duration:8.5);
+    p.onerror=()=>res(8.5);setTimeout(()=>res(8.5),2500);});
+  start({kind:'upload',file:f,url,duration});
+}
+
+/* ══ 11. 이벤트 ══ */
+document.querySelectorAll('.nav-item').forEach(b=>b.onclick=()=>go(b.dataset.p));
+$('#btnPick').onclick=()=>$('#file').click();
+$('#file').onchange=e=>handleFile(e.target.files[0]);
+const drop=$('#drop');
+['dragenter','dragover'].forEach(t=>drop.addEventListener(t,e=>{e.preventDefault();drop.classList.add('over')}));
+['dragleave','drop'].forEach(t=>drop.addEventListener(t,e=>{e.preventDefault();drop.classList.remove('over')}));
+drop.addEventListener('drop',e=>handleFile(e.dataTransfer.files[0]));
+$('#btnPlay').onclick=()=>player.toggle();
+$('#btnReport').onclick=()=>window.print();
+$('#dlPdf').onclick=()=>window.print();
+$('#dlHtml').onclick=()=>{if(R)downloadReportHTML(R);};
+$('#dlJson').onclick=()=>{if(R)downloadReportJSON(R);};
+$('#btnMenu').onclick=()=>$('#sidebar').classList.toggle('open');
+$('#tlBody').addEventListener('click',e=>{
+  if(!R)return;const b=$('#tlBody').getBoundingClientRect();
+  player.seek((e.clientX-b.left)/b.width*R.duration_sec);});
+document.addEventListener('keydown',e=>{
+  if(!R||!$('#p-result').classList.contains('active'))return;
+  if(e.code==='Space'&&e.target.tagName!=='BUTTON'){e.preventDefault();player.toggle();}
+  if(e.code==='ArrowLeft')player.seek(player.t-0.5);
+  if(e.code==='ArrowRight')player.seek(player.t+0.5);
+});
+const mq=window.matchMedia('(max-width:900px)');
+const syncMenu=()=>{$('#btnMenu').style.display=mq.matches?'block':'none';};
+mq.addEventListener('change',syncMenu);syncMenu();
+
+$('#btnConn').onclick=async()=>{
+  API.base=$('#apiBase').value.trim();
+  $('#connRight').textContent='확인 중…';
+  await API.check();
+};
+$('#apiBase').addEventListener('keydown',e=>{if(e.key==='Enter')$('#btnConn').click();});
+
+/* ══ 12. 초기화 ══ */
+$('#apiBase').value=API.base;
+renderSamples();renderSideAll();go('new');
+API.check();   // 서버가 있으면 online, 없으면 데모 모드
+</script>
+</body>
+</html>
